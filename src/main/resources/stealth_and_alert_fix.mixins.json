@@ -1,0 +1,50 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.stealthandalertfix.mixin",
+  "plugin": "com.stealthandalertfix.mixin.FixMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "AlertActionHandlerMixin",
+    "AssassinationHandlerMixin",
+    "AssassinationScriptFactoryMixin",
+    "AssassinationServerEventsMixin",
+    "AssassinationSessionMixin",
+    "C2SAssassinationPacketMixin",
+    "CommonUtilsMixin",
+    "ConfigChangeHandlerMixin",
+    "DebugWandItemMixin",
+    "FightForOwnerConditionMixin",
+    "ItemWearingConditionMixin",
+    "ModEventsMixin",
+    "NetworkHandlerMixin",
+    "ProtectOthersConditionMixin",
+    "S2CSoundPacketMixin",
+    "StealthEngineMixin",
+    "StealthEventsMixin",
+    "StealthLookAroundGoalMixin",
+    "StealthSoundEventsMixin",
+    "StealthUtilsMixin",
+    "TridentImpaleDualScriptMixin",
+    "TridentImpaleScriptMixin",
+    "compat.CuriosCompatMixin",
+    "compat.IronsSpellbooksCompatMixin"
+  ],
+  "client": [
+    "client.AlertIndicatorOverlayMixin",
+    "client.AlertSymbolRendererMixin",
+    "client.AssassinationClientEventsMixin",
+    "client.AssassinationOverlayMixin",
+    "client.EditHudsScreenMixin",
+    "client.MarkOverlayMixin",
+    "client.ModClientEventsMixin",
+    "client.S2CAssassinationPacketClientHandlerMixin",
+    "client.SoundWaveOverlayMixin",
+    "client.StealthSoundClientEventsMixin",
+    "client.VisibilityBarOverlayMixin",
+    "compat.JadeCompatMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

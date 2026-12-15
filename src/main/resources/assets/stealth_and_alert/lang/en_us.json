@@ -1,0 +1,6 @@
+{
+  "debug.stealth_and_alerthatred_memory": "HATRED_MEMORY: %s",
+  "debug.stealth_and_alerttarget_alert_level": "§bALERT_LEVEL: %s%%",
+  "debug.stealth_and_alertalert_state_ticks": "§eALERT_STATE_TICKS: %s",
+  "debug.stealth_and_alertdebug_patience_ticks": "§dPATIENCE_TICKS: %s"
+}

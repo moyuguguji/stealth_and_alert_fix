@@ -1,0 +1,6 @@
+{
+  "debug.stealth_and_alerthatred_memory": "仇恨记忆：%s",
+  "debug.stealth_and_alerttarget_alert_level": "§b警觉度：%s%%",
+  "debug.stealth_and_alertalert_state_ticks": "§e状态切换计时：%s",
+  "debug.stealth_and_alertdebug_patience_ticks": "§d耐心值：%s"
+}
