@@ -15,6 +15,7 @@
     "ConfigChangeHandlerMixin",
     "DebugWandItemMixin",
     "FightForOwnerConditionMixin",
+    "GlobalVisibilityModifierMixin",
     "ItemWearingConditionMixin",
     "ModEventsMixin",
     "NetworkHandlerMixin",

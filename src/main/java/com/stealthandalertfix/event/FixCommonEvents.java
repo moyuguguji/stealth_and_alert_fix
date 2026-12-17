@@ -5,6 +5,7 @@ import com.stealthandalertfix.assassination.AssassinationDamageCalculator;
 import com.stealthandalertfix.assassination.AssassinationEntityStateTracker;
 import com.stealthandalertfix.assassination.AssassinationLockManager;
 import com.stealthandalertfix.attribute.FixAttributes;
+import com.stealthandalertfix.compat.TwilightForestFixCompat;
 import com.stealthandalertfix.network.S2CPlayerCrawlSyncPacket;
 import com.stealthandalertfix.perf.AlertSyncCache;
 import com.stealthandalertfix.perf.ConditionParseCache;
@@ -17,6 +18,7 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.ItemAttributeModifierEvent;
 import net.neoforged.neoforge.event.entity.EntityAttributeModificationEvent;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
@@ -27,6 +29,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.rev.stealthandalert.attachment.AlertSoundData;
 import net.rev.stealthandalert.attachment.ModAttachments;
+import net.rev.stealthandalert.attribute.ModAttributes;
 import net.rev.stealthandalert.common.animation.AssassinationManager;
 import net.rev.stealthandalert.damagetype.ModDamageTypes;
 import net.rev.stealthandalert.event.ModEvents;
@@ -52,6 +55,17 @@ public final class FixCommonEvents {
 
     @EventBusSubscriber(modid = StealthAndAlertFix.MOD_ID)
     public static final class GameBusEvents {
+        /**
+         * Twilight Forest compatibility: when an equipment item has Emperor's Cloth (twilightforest:emperors_cloth),
+         * strip ALL stealth_and_alert:visibility attribute modifiers (both innate/modded modifiers and armor penalties).
+         */
+        @SubscribeEvent(priority = EventPriority.LOWEST)
+        public static void onItemAttributeModifiers(ItemAttributeModifierEvent event) {
+            if (TwilightForestFixCompat.hasEmperorsCloth(event.getItemStack())) {
+                event.removeAllModifiersFor(ModAttributes.VISIBILITY);
+            }
+        }
+
         /**
          * Prevents assassination damage type (which carries bypasses_invulnerability in base mod)
          * from killing creative/spectator players or genuinely invulnerable entities.

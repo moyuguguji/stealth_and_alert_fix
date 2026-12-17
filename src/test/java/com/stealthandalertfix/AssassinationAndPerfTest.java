@@ -199,6 +199,7 @@ class AssassinationAndPerfTest {
                 "net.rev.stealthandalert.config.ConfigChangeHandler",
                 "net.rev.stealthandalert.item.custom.DebugWandItem",
                 "net.rev.stealthandalert.common.alert.condition.FightForOwnerCondition",
+                "net.rev.stealthandalert.attribute.GlobalVisibilityModifier",
                 "net.rev.stealthandalert.common.alert.condition.ItemWearingCondition",
                 "net.rev.stealthandalert.event.ModEvents",
                 "net.rev.stealthandalert.network.NetworkHandler",

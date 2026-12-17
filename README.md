@@ -19,6 +19,7 @@ Provides critical crash & compatibility fixes, an attribute-driven assassination
 - **Crash & Compatibility**:
   - Fixes guaranteed NPE in `FightForOwnerCondition` when owner `EVENT_LISTENER_DATA` has no entry yet.
   - Fixes `CuriosCompat` blanket `BuiltInRegistries.ITEM` `ICurio` registration hijacking all other Curios mods (replaced with `CurioAttributeModifierEvent`).
+  - Twilight Forest Emperor's Cloth (`twilightforest:emperors_cloth`) compat: strips **all** innate, modded, and armor-penalty `stealth_and_alert:visibility` modifiers from equipment (and Curios items) bearing Emperor's Cloth instead of leaving a `+0%` or innate visibility modifier behind.
   - Fixes dedicated server crashes in `DebugWandItem`, `ConfigChangeHandler`, `S2CSoundPacket`, and `JadeCompat`.
   - Replaces unsynchronized `AssassinationHandler.LOCKED_TARGETS` with thread-safe, dimension-scoped `AssassinationLockManager`.
 - **Stealth, Alert & Multiplayer**:
