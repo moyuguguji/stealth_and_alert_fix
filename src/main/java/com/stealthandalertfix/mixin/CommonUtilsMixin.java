@@ -1,5 +1,6 @@
 package com.stealthandalertfix.mixin;
 
+import com.stealthandalertfix.perf.ChunkSafeAccess;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.Vec3;
 import net.rev.stealthandalert.config.EntityAlertConditionConfigLoader;
@@ -11,11 +12,18 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Fixes Math.asin NaN hazard (unclamped Y), overhead/underneath zero-vector horizontal dot bug,
- * and 360-degree FOV floating-point dead zone in CommonUtils#isWithinFOV.
+ * 1. Fixes Math.asin NaN hazard (unclamped Y), overhead/underneath zero-vector horizontal dot bug,
+ *    and 360-degree FOV floating-point dead zone in CommonUtils#isWithinFOV.
+ * 2. Prevents CommonUtils#isLineClear from triggering synchronous chunk loads when rays cross unloaded chunks.
  */
 @Mixin(CommonUtils.class)
 public abstract class CommonUtilsMixin {
+    @Inject(method = "isLineClear", at = @At("HEAD"), cancellable = true)
+    private static void guardLineClearUnloadedChunks(Mob observer, Vec3 start, Vec3 end, CallbackInfoReturnable<Boolean> cir) {
+        if (!ChunkSafeAccess.areLineChunksLoaded(observer.level(), start.x, start.z, end.x, end.z)) {
+            cir.setReturnValue(false);
+        }
+    }
     @Inject(method = "isWithinFOV", at = @At("HEAD"), cancellable = true)
     private static void safeIsWithinFOV(Mob observer, Vec3 lookVec, Vec3 targetDir, CallbackInfoReturnable<Boolean> cir) {
         EntityAlertConditionSettings settings = EntityAlertConditionConfigLoader.get(observer.getType());

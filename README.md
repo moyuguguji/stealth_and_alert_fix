@@ -25,6 +25,7 @@
 3. **客户端与服务端性能优化**：
    - 对 `SoundWaveOverlay`、`AlertIndicatorOverlay`、`VisibilityBarOverlay` 进行合批绘制，大幅减少 Draw Call 与 flush 次数，并对射线检测做 20Hz 缓存。
    - 修复不可达 LKP 的每 tick A* 寻路死循环，引入退避冷却、每 tick 全局预算（`4/tick`）、脏检查同步包与静态缓存清理。
+   - **杜绝区块边缘主线程同步阻塞加载（v1.0.5）**：重构 `isFullyHiddenByEnvironment` / `calculateVisibility`（先对脚下 `center` 短路、消除 `BlockPos[]` 分配并使用 `getChunkNow` 跳过未加载邻近区块），同时加固 `reactToSound`（区块缓存 + 非阻塞读）、`CommonUtils#isLineClear`（2D DDA 线段区块加载检查）与 `AlertActionHandler#getDownBlockPos`，并修复 `ModEvents#onEntityJoin` 重复注册时的监听器泄漏。
 
 ### 从源码构建
 1. 将编译好的 `stealth_and_alert-1.21.1-NeoForge-0.1.2-beta.6.jar`（或更高兼容版本）放入 `libs/` 目录。
@@ -71,6 +72,7 @@ Provides critical crash & compatibility fixes, an attribute-driven assassination
 - **Server Thread & Network**:
   - Fixes unreachable-LKP every-tick A* pathfinding loop via minimum cooldown, exponential backoff (`40t -> 80t -> 160t`), early Phase-2 fallback, per-tick global A* budget (`4/tick`), and combat AI de-duplication.
   - Deduplicates `StealthSoundEventHandler` double registration, dirty-checks `S2CAlertDataPacket` & `S2CCrawlPacket`, caches condition entity/item parsing & Iron's Spellbooks reflection, staggers idle far-mob LOS scans, and cleans up all static caches on logout/server stop.
+  - **Eliminates Synchronous Chunk-Load Main-Thread Stalls (v1.0.5)**: Replaces `isFullyHiddenByEnvironment` / `calculateVisibility` neighbor reads with zero-allocation `center`-first short-circuiting and non-blocking `getChunkNow` lookups (fixing 31%–40% spikes during chunk traversal); hardens `reactToSound` (chunk-cached non-blocking raymarch), `CommonUtils#isLineClear` (2D DDA chunk-loaded check), and `AlertActionHandler#getDownBlockPos`; removes stale `DynamicGameEventListener` entries on duplicate `ModEvents#onEntityJoin`.
 
 ### Building from Source
 1. Place a compiled `stealth_and_alert-1.21.1-NeoForge-0.1.2-beta.6.jar` (or newer compatible JAR) into the `libs/` directory.

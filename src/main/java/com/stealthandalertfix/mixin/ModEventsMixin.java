@@ -6,7 +6,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.gameevent.DynamicGameEventListener;
 import net.minecraft.world.entity.player.Player;
+import net.neoforged.neoforge.event.entity.EntityJoinLevelEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDamageEvent;
 import net.rev.stealthandalert.attribute.ModAttributes;
 import net.rev.stealthandalert.damagetype.AssassinationDamageSource;
@@ -14,18 +17,38 @@ import net.rev.stealthandalert.damagetype.ModDamageTypes;
 import net.rev.stealthandalert.datagen.LangKeys;
 import net.rev.stealthandalert.event.ModEvents;
 import net.rev.stealthandalert.util.AssassinationHandler;
+import net.rev.stealthandalert.util.StealthEventListener;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.Map;
+
 /**
- * Hardens ModEvents#onLivingDamagePost delayed assassination extra damage:
- * - Guards against creative/spectator/originally-invulnerable targets.
- * - Verifies !target.isRemoved() and same dimension when the 2-tick delayed task executes.
+ * 1. Hardens ModEvents#onLivingDamagePost delayed assassination extra damage:
+ *    - Guards against creative/spectator/originally-invulnerable targets.
+ *    - Verifies !target.isRemoved() and same dimension when the 2-tick delayed task executes.
+ * 2. Prevents duplicate EntityJoinLevelEvent calls from overwriting DynamicGameEventListener entries
+ *    in LISTENERS without first removing the stale listener from the chunk section.
  */
 @Mixin(ModEvents.class)
 public abstract class ModEventsMixin {
+    @Shadow
+    @Final
+    private static Map<Mob, DynamicGameEventListener<StealthEventListener>> LISTENERS;
+
+    @Inject(method = "onEntityJoin", at = @At("HEAD"))
+    private static void cleanupStaleListenerBeforeJoin(EntityJoinLevelEvent event, CallbackInfo ci) {
+        if (event.getLevel() instanceof ServerLevel level && event.getEntity() instanceof Mob mob) {
+            DynamicGameEventListener<StealthEventListener> existing = LISTENERS.remove(mob);
+            if (existing != null) {
+                existing.remove(level);
+            }
+        }
+    }
     @Inject(method = "onLivingDamagePost", at = @At("HEAD"), cancellable = true)
     private static void safeDelayedAssassinationDamage(LivingDamageEvent.Post event, CallbackInfo ci) {
         ci.cancel();

@@ -3,6 +3,7 @@ package com.stealthandalertfix;
 import com.stealthandalertfix.assassination.AssassinationDamageCalculator;
 import com.stealthandalertfix.attribute.FixAttributes;
 import com.stealthandalertfix.perf.AlertSyncCache;
+import com.stealthandalertfix.perf.ChunkSafeAccess;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import net.rev.stealthandalert.attachment.AlertData;
@@ -13,8 +14,10 @@ import net.rev.stealthandalert.util.AssassinationHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -173,6 +176,44 @@ class AssassinationAndPerfTest {
         assertTrue(AlertSyncCache.acceptSpeedPacket(playerId, 50L));
         assertFalse(AlertSyncCache.acceptSpeedPacket(playerId, 50L));
         assertTrue(AlertSyncCache.acceptSpeedPacket(playerId, 51L));
+    }
+
+    @Test
+    void testChunkSegmentTraversalCoversAllIntersectedChunks() {
+        // Same chunk
+        Set<Long> same = new HashSet<>();
+        assertTrue(ChunkSafeAccess.visitChunksAlongSegment(2.5, 3.5, 14.9, 15.1,
+                (cx, cz) -> same.add((((long) cx) << 32) | (cz & 0xFFFFFFFFL))));
+        assertEquals(Set.of(0L), same);
+
+        // Horizontal across 3 chunks including negative coordinates
+        Set<Long> horiz = new HashSet<>();
+        assertTrue(ChunkSafeAccess.visitChunksAlongSegment(-20.0, 5.0, 20.0, 5.0,
+                (cx, cz) -> horiz.add((((long) cx) << 32) | (cz & 0xFFFFFFFFL))));
+        assertEquals(Set.of(
+                (((long) -2) << 32),
+                (((long) -1) << 32),
+                0L,
+                (((long) 1) << 32)
+        ), horiz);
+
+        // Exact chunk corner crossing (0,0) -> (32,32) must probe both orthogonal neighbors (1,0) and (0,1)
+        Set<Long> corner = new HashSet<>();
+        assertTrue(ChunkSafeAccess.visitChunksAlongSegment(8.0, 8.0, 24.0, 24.0,
+                (cx, cz) -> corner.add((((long) cx) << 32) | (cz & 0xFFFFFFFFL))));
+        assertTrue(corner.contains(0L));
+        assertTrue(corner.contains((((long) 1) << 32)));
+        assertTrue(corner.contains(1L));
+        assertTrue(corner.contains((((long) 1) << 32) | 1L));
+
+        // Early abort when encountering an unloaded chunk
+        Set<Long> aborted = new HashSet<>();
+        assertFalse(ChunkSafeAccess.visitChunksAlongSegment(1.0, 1.0, 64.0, 1.0, (cx, cz) -> {
+            aborted.add((((long) cx) << 32) | (cz & 0xFFFFFFFFL));
+            return cx != 2;
+        }));
+        assertFalse(aborted.contains((((long) 3) << 32)));
+        assertFalse(aborted.contains((((long) 4) << 32)));
     }
 
     @Test

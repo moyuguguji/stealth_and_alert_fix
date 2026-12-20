@@ -1,6 +1,7 @@
 package com.stealthandalertfix.mixin;
 
 import com.stealthandalertfix.perf.AlertSyncCache;
+import com.stealthandalertfix.perf.ChunkSafeAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -25,6 +26,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.Optional;
 
@@ -50,6 +52,13 @@ public abstract class AlertActionHandlerMixin {
     @Shadow
     private static boolean tryTeleportNear(Mob mob, Vec3 targetPos) {
         throw new AssertionError();
+    }
+
+    @Inject(method = "getDownBlockPos", at = @At("HEAD"), cancellable = true)
+    private static void guardDownBlockPosUnloadedChunk(Mob mob, Vec3 pos, CallbackInfoReturnable<Vec3> cir) {
+        if (!ChunkSafeAccess.isBlockPosLoaded(mob.level(), BlockPos.containing(pos))) {
+            cir.setReturnValue(new Vec3(pos.x, mob.getY(), pos.z));
+        }
     }
 
     @Inject(method = "execute", at = @At("HEAD"))

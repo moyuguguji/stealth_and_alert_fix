@@ -1,12 +1,17 @@
 package com.stealthandalertfix.mixin;
 
 import com.stealthandalertfix.perf.AlertSyncCache;
+import com.stealthandalertfix.perf.ChunkSafeAccess;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.rev.stealthandalert.attachment.AlertData;
 import net.rev.stealthandalert.attachment.AlertSoundData;
@@ -32,6 +37,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -42,7 +48,9 @@ import java.util.UUID;
  * 3. Fast-exits idle mobs with no players in range and no pending sound.
  * 4. Dirty-checks S2CAlertDataPacket via AlertSyncCache, cutting idle network traffic from ~2000 pkt/s to 0 pkt/s.
  * 5. Fixes calculateVisibility non-full block (farmland/slab/soul sand) zero-light exploit and Nether/End non-monotonic light.
- * 6. Guards reactToSound against Peaceful difficulty and player pets.
+ * 6. Eliminates synchronous ServerChunkCache.getChunk() stalls inside isFullyHiddenByEnvironment, calculateVisibility,
+ *    and reactToSound via ChunkSafeAccess non-blocking chunk checks and zero-allocation 2x2 grass scanning.
+ * 7. Guards reactToSound against Peaceful difficulty and player pets.
  */
 @Mixin(StealthUtils.class)
 public abstract class StealthUtilsMixin {
@@ -57,12 +65,7 @@ public abstract class StealthUtilsMixin {
     }
 
     @Shadow
-    private static boolean isFullyHiddenByEnvironment(Player player) {
-        throw new AssertionError();
-    }
-
-    @Shadow
-    private static boolean isInTallGrass(Level level, BlockPos pos) {
+    private static double getScore(double volume, double distance, int threatLevel) {
         throw new AssertionError();
     }
 
@@ -185,29 +188,73 @@ public abstract class StealthUtilsMixin {
         AlertActionHandler.execute(mob, newData, canSeePrimary);
     }
 
-    @Inject(method = "calculateVisibility", at = @At("HEAD"), cancellable = true)
-    private static void fixVisibilityLightCalculation(Player player, CallbackInfoReturnable<Double> cir) {
-        if (isFullyHiddenByEnvironment(player)) {
-            cir.setReturnValue(0.0D);
+    @Inject(method = "isFullyHiddenByEnvironment", at = @At("HEAD"), cancellable = true)
+    private static void safeIsFullyHiddenByEnvironment(Player player, CallbackInfoReturnable<Boolean> cir) {
+        Level level = player.level();
+        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
+        int x = player.getBlockX();
+        int y = player.getBlockY();
+        int z = player.getBlockZ();
+        LevelChunk centerChunk = ChunkSafeAccess.getChunkIfLoaded(level, x >> 4, z >> 4);
+        if (centerChunk == null) {
+            cir.setReturnValue(false);
             return;
         }
+        BlockState centerFeet = centerChunk.getBlockState(mutable.set(x, y, z));
+        BlockState centerHead = centerChunk.getBlockState(mutable.set(x, y + 1, z));
+        cir.setReturnValue(ChunkSafeAccess.isFullyHiddenSafe(
+                level, mutable, x, y, z, player.isVisuallyCrawling(), centerFeet, centerHead
+        ));
+    }
 
+    @Inject(method = "calculateVisibility", at = @At("HEAD"), cancellable = true)
+    private static void fixVisibilityLightCalculation(Player player, CallbackInfoReturnable<Double> cir) {
         Level level = player.level();
+        int x = player.getBlockX();
+        int y = player.getBlockY();
+        int z = player.getBlockZ();
+        BlockPos.MutableBlockPos mutable = new BlockPos.MutableBlockPos();
+
+        LevelChunk centerChunk = ChunkSafeAccess.getChunkIfLoaded(level, x >> 4, z >> 4);
+        BlockState centerFeet = null;
+        BlockState centerHead = null;
+        if (centerChunk != null) {
+            centerFeet = centerChunk.getBlockState(mutable.set(x, y, z));
+            centerHead = centerChunk.getBlockState(mutable.set(x, y + 1, z));
+            if (ChunkSafeAccess.isFullyHiddenSafe(
+                    level, mutable, x, y, z, player.isVisuallyCrawling(), centerFeet, centerHead
+            )) {
+                cir.setReturnValue(0.0D);
+                return;
+            }
+        }
+
         BlockPos feetPos = player.blockPosition();
         // Sample max light between feet and eye/above position so standing on farmland, soul sand,
         // dirt path, or bottom slabs never returns 0 light in broad daylight.
         BlockPos eyePos = BlockPos.containing(player.getX(), player.getEyeY(), player.getZ());
+        boolean feetLoaded = centerChunk != null;
+        boolean eyeLoaded = (eyePos.getX() >> 4) == (x >> 4) && (eyePos.getZ() >> 4) == (z >> 4)
+                ? feetLoaded
+                : ChunkSafeAccess.isBlockPosLoaded(level, eyePos);
 
-        int blockLight = Math.max(
-                level.getBrightness(LightLayer.BLOCK, feetPos),
-                level.getBrightness(LightLayer.BLOCK, eyePos)
-        );
+        int blockLight = 0;
+        if (feetLoaded) {
+            blockLight = level.getBrightness(LightLayer.BLOCK, feetPos);
+        }
+        if (eyeLoaded) {
+            blockLight = Math.max(blockLight, level.getBrightness(LightLayer.BLOCK, eyePos));
+        }
+
         int skyLight = 0;
         if (level.dimensionType().hasSkyLight()) {
-            int rawSky = Math.max(
-                    level.getBrightness(LightLayer.SKY, feetPos),
-                    level.getBrightness(LightLayer.SKY, eyePos)
-            );
+            int rawSky = 0;
+            if (feetLoaded) {
+                rawSky = level.getBrightness(LightLayer.SKY, feetPos);
+            }
+            if (eyeLoaded) {
+                rawSky = Math.max(rawSky, level.getBrightness(LightLayer.SKY, eyePos));
+            }
             skyLight = Math.max(0, rawSky - level.getSkyDarken());
         }
 
@@ -226,7 +273,9 @@ public abstract class StealthUtilsMixin {
         double lightMultiplier = 0.15D + Math.sqrt(lightPercent) * 0.85D;
 
         double visibility = lightMultiplier;
-        if (isInTallGrass(level, feetPos)) {
+        if (centerFeet != null && centerHead != null
+                && centerFeet.is(ModTags.Blocks.CAN_COVER)
+                && centerHead.is(ModTags.Blocks.CAN_COVER)) {
             visibility *= 0.5D;
         }
         if (player.isVisuallyCrawling() || player.isVisuallySwimming()) {
@@ -242,13 +291,104 @@ public abstract class StealthUtilsMixin {
     }
 
     @Inject(method = "reactToSound", at = @At("HEAD"), cancellable = true)
-    private static void filterPeacefulAndSkipInvalidSound(StealthSoundEvent event, CallbackInfo ci) {
+    private static void safeReactToSound(StealthSoundEvent event, CallbackInfo ci) {
+        ci.cancel();
         if (event.volume <= 0 || event.radius <= 0 || !(event.soundSource instanceof Player player)) {
-            ci.cancel();
             return;
         }
-        if (player.level().getDifficulty() == Difficulty.PEACEFUL || player.isCreative() || player.isSpectator()) {
-            ci.cancel();
+        Level level = player.level();
+        if (level.getDifficulty() == Difficulty.PEACEFUL || player.isCreative() || player.isSpectator()) {
+            return;
+        }
+
+        Vec3 pos = event.soundPos;
+        double radius = event.radius;
+        List<Mob> mobs = level.getEntitiesOfClass(
+                Mob.class,
+                new AABB(pos.x - radius, pos.y - radius, pos.z - radius,
+                        pos.x + radius, pos.y + radius, pos.z + radius),
+                mob -> mob.isAlive() && mob.getType().is(ModTags.Entities.SEEKERS)
+        );
+        if (mobs.isEmpty()) {
+            return;
+        }
+
+        BlockPos originPos = BlockPos.containing(pos.x, pos.y, pos.z);
+        int originX = originPos.getX();
+        int originY = originPos.getY();
+        int originZ = originPos.getZ();
+        BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
+        double stepSize = 0.5D;
+
+        for (Mob mob : mobs) {
+            Vec3 eyePos = mob.getEyePosition();
+            double distance = pos.distanceTo(eyePos);
+            if (distance > radius) {
+                continue;
+            }
+
+            double solidBlockThickness = 0.0D;
+            int solidBlockCount = 0;
+            int totalSteps = (int) (distance / stepSize);
+            if (totalSteps > 0) {
+                Vec3 normalizedDir = eyePos.subtract(pos).normalize();
+                int lastChunkX = Integer.MIN_VALUE;
+                int lastChunkZ = Integer.MIN_VALUE;
+                LevelChunk lastChunk = null;
+                BlockState lastState = null;
+
+                for (int i = 0; i < totalSteps; i++) {
+                    double stepDist = i * stepSize;
+                    double sx = pos.x + normalizedDir.x * stepDist;
+                    double sy = pos.y + normalizedDir.y * stepDist;
+                    double sz = pos.z + normalizedDir.z * stepDist;
+                    mutablePos.set(sx, sy, sz);
+
+                    if (mutablePos.getX() == originX && mutablePos.getY() == originY && mutablePos.getZ() == originZ) {
+                        continue;
+                    }
+
+                    int chunkX = mutablePos.getX() >> 4;
+                    int chunkZ = mutablePos.getZ() >> 4;
+                    if (chunkX != lastChunkX || chunkZ != lastChunkZ) {
+                        lastChunkX = chunkX;
+                        lastChunkZ = chunkZ;
+                        lastChunk = ChunkSafeAccess.getChunkIfLoaded(level, chunkX, chunkZ);
+                    }
+                    if (lastChunk == null) {
+                        lastState = null;
+                        continue;
+                    }
+
+                    BlockState currentState = lastChunk.getBlockState(mutablePos);
+                    if (!currentState.isAir() && currentState.isCollisionShapeFullBlock(level, mutablePos)) {
+                        solidBlockThickness += stepSize;
+                        if (lastState == null || !currentState.getBlock().equals(lastState.getBlock())) {
+                            solidBlockCount++;
+                        }
+                    }
+                    lastState = currentState;
+                }
+            }
+
+            double finalReceivedVolume = Math.max(0.0D, event.volume - (solidBlockThickness * 8.0D + solidBlockCount * 4.0D));
+            if (finalReceivedVolume > 0.0D) {
+                AlertSoundData data = mob.getData(ModAttachments.ALERT_SOUND_DATA);
+                double currentScore = getScore(finalReceivedVolume, distance, event.threatLevel);
+                if (currentScore > data.score()) {
+                    mob.setData(
+                            ModAttachments.ALERT_SOUND_DATA,
+                            new AlertSoundData(
+                                    Optional.of(event.soundSource.getUUID()),
+                                    Optional.of(event.soundPos),
+                                    finalReceivedVolume,
+                                    distance,
+                                    event.threatLevel,
+                                    currentScore
+                            )
+                    );
+                }
+            }
         }
     }
 
